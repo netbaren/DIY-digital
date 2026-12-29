@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Jeu de la vie</title>
+<!--
+  Jeu de la vie – version navigateur simplifiée du programme Lazarus gameoflife.lpr.
+  Grille 127 × 127 sans bords repliés, tirage au hasard à 30 %, règle HighLife (B36/S23)
+  ou Conway (B3/S23). La partie s'arrête sur extinction ou dès qu'une configuration
+  déjà vue revient (boucle), avec sa période.
+  Toucher / cliquer la grille ajoute ou retire des cellules (en glissant, on dessine).
+-->
+<style>
+:root{--band:#1b1b1b;--txt:#ebebeb;--dim:#8a8a8a;--edge:#555}
+*{box-sizing:border-box}
+html,body{margin:0;background:#000;color:var(--txt);
+  font:15px/1.35 "Segoe UI",Roboto,system-ui,sans-serif}
+body{display:flex;flex-direction:column;align-items:center;padding:max(8px,env(safe-area-inset-top)) 6px 12px;min-height:100vh}
+.tete{width:var(--cote);display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:6px}
+h1{margin:0;font-size:20px;color:#ffa500}
+h1 a{color:inherit;text-decoration:none}
+#info{color:var(--dim);font-size:13px;text-align:right}
+#grille{width:var(--cote);height:var(--cote);display:block;background:#000;border:1px solid #222;
+  touch-action:none;cursor:crosshair}
+#msg{min-height:22px;margin:6px 0;font-weight:700;color:#40e0d0;text-align:center}
+.bande{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-items:center;max-width:640px}
+button,select{font:700 15px "Segoe UI",Roboto,system-ui,sans-serif;color:var(--txt);background:var(--band);
+  border:1px solid var(--edge);border-radius:8px;min-height:38px;padding:4px 12px;cursor:pointer;
+  -webkit-tap-highlight-color:transparent}
+button:active{background:#333}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid #ffa500;outline-offset:2px}
+label{display:flex;align-items:center;gap:6px;color:var(--dim);font-size:14px}
+input[type=range]{width:110px;accent-color:#ffa500}
+</style>
+</head>
+<body>
+<div class="tete"><h1><a href="../../" title="Retour à l'accueil">Jeu de la vie</a></h1><div id="info"></div></div>
+<canvas id="grille" aria-label="Grille du jeu de la vie"></canvas>
+<div id="msg"></div>
+<div class="bande">
+  <button id="marche">▶ Lancer</button>
+  <button id="pas" title="Une génération">Pas à pas</button>
+  <button id="hasard">Hasard</button>
+  <button id="effacer">Effacer</button>
+  <select id="regle" aria-label="Règle">
+    <option value="36/23" selected>HighLife</option>
+    <option value="3/23">Conway</option>
+  </select>
+  <label>Vitesse <input id="vitesse" type="range" min="1" max="60" value="20"></label>
+</div>
+
+<script>
+{
+const LIN = 127, COL = 127, DENSITE = 0.30;
+const $ = id => document.getElementById(id);
+const toile = $("grille"), ctx = toile.getContext("2d");
+
+let g = new Uint8Array(LIN * COL), gen = 0, vivantsMax = 0, enMarche = false, minuterie = null;
+let naissance = [], survie = [], vus = new Map();
+
+function lireRegle() {
+  const [b, s] = $("regle").value.split("/");
+  naissance = Array.from({length:9}, (_, k) => b.includes(k));
+  survie    = Array.from({length:9}, (_, k) => s.includes(k));
+}
+
+// ----- Une génération (bords non repliés, comme dans le Pascal) -----
+function generationSuivante() {
+  const f = new Uint8Array(LIN * COL);
+  for (let l = 0; l < LIN; l++) for (let c = 0; c < COL; c++) {
+    let n = 0;
+    for (let i = -1; i <= 1; i++) { const ll = l + i; if (ll < 0 || ll >= LIN) continue;
+      for (let j = -1; j <= 1; j++) { const cc = c + j;
+        if ((i || j) && cc >= 0 && cc < COL) n += g[ll * COL + cc]; } }
+    const k = l * COL + c;
+    f[k] = g[k] ? +survie[n] : +naissance[n];
+  }
+  g = f;
+}
+const vivants = () => g.reduce((a, v) => a + v, 0);
+
+// Empreinte de la grille (deux hachages 32 bits) pour reconnaître une configuration déjà vue
+function empreinte() {
+  let h1 = 2166136261, h2 = 5381;
+  for (let k = 0; k < g.length; k++) if (g[k]) {
+    h1 = Math.imul(h1 ^ k, 16777619); h2 = (Math.imul(h2, 33) + k) | 0;
+  }
+  return (h1 >>> 0).toString(36) + "." + (h2 >>> 0).toString(36);
+}
+
+// ----- Avancer d'un pas, avec détection d'extinction et de boucle -----
+function avancer() {
+  const n = vivants();
+  vivantsMax = Math.max(vivantsMax, n);
+  if (!n) { arreter(`Extinction à la génération ${gen}.`); return false; }
+  const e = empreinte();
+  if (vus.has(e)) {
+    arreter(`Boucle à la génération ${gen} : période ${gen - vus.get(e)}, ${n} cellules vivantes.`);
+    return false;
+  }
+  vus.set(e, gen);
+  generationSuivante(); gen++;
+  dessiner();
+  return true;
+}
+
+// ----- Dessin : points orange / jaune en alternance, comme l'original -----
+let pas = 4, x0 = 0, y0 = 0;
+function dimensionner() {
+  const dispo = Math.min(innerWidth - 12, innerHeight - 150, 760);
+  const cote = Math.max(254, dispo);
+  document.body.style.setProperty("--cote", cote + "px");
+  const dpr = devicePixelRatio || 1;
+  toile.width = toile.height = Math.round(cote * dpr);
+  pas = toile.width / COL; x0 = y0 = pas / 2;
+  dessiner();
+}
+function dessiner() {
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, toile.width, toile.height);
+  ctx.fillStyle = gen % 2 ? "#ffff00" : "#ffa500";
+  const r = Math.max(0.8, pas * 0.48);
+  ctx.beginPath();
+  for (let l = 0; l < LIN; l++) for (let c = 0; c < COL; c++) if (g[l * COL + c]) {
+    const x = x0 + c * pas, y = y0 + l * pas;
+    ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, 2 * Math.PI);
+  }
+  ctx.fill();
+  $("info").textContent = `Génération ${gen} · ${vivants()} vivantes`;
+}
+
+// ----- Commandes -----
+function delai() { return Math.round(1000 / +$("vitesse").value); }
+function lancer() {
+  if (enMarche) return;
+  enMarche = true; $("msg").textContent = ""; $("marche").textContent = "❚❚ Pause";
+  const boucle = () => { if (!enMarche) return; if (avancer()) minuterie = setTimeout(boucle, delai()); };
+  boucle();
+}
+function arreter(texte) {
+  enMarche = false; clearTimeout(minuterie); $("marche").textContent = "▶ Lancer";
+  if (texte) $("msg").textContent = texte;
+}
+function repartir() { gen = 0; vivantsMax = 0; vus = new Map(); $("msg").textContent = ""; }
+function hasard() {
+  arreter(); repartir();
+  for (let k = 0; k < g.length; k++) g[k] = Math.random() < DENSITE ? 1 : 0;
+  dessiner();
+}
+
+$("marche").onclick = () => enMarche ? arreter() : lancer();
+$("pas").onclick = () => { arreter(); $("msg").textContent = ""; avancer(); };
+$("hasard").onclick = () => { hasard(); lancer(); };
+$("effacer").onclick = () => { arreter(); repartir(); g.fill(0); dessiner(); };
+$("regle").onchange = () => { lireRegle(); vus = new Map(); };
+
+// Dessiner à la main : le premier point décide si l'on ajoute ou si l'on efface
+let crayon = -1;
+function caseSous(e) {
+  const b = toile.getBoundingClientRect();
+  const c = Math.floor((e.clientX - b.left) / b.width * COL), l = Math.floor((e.clientY - b.top) / b.height * LIN);
+  return (l >= 0 && l < LIN && c >= 0 && c < COL) ? l * COL + c : -1;
+}
+toile.addEventListener("pointerdown", e => {
+  const k = caseSous(e); if (k < 0) return;
+  toile.setPointerCapture(e.pointerId);
+  crayon = g[k] ? 0 : 1; g[k] = crayon; vus = new Map(); dessiner();
+});
+toile.addEventListener("pointermove", e => {
+  if (crayon < 0) return; const k = caseSous(e);
+  if (k >= 0 && g[k] !== crayon) { g[k] = crayon; dessiner(); }
+});
+const lever = () => crayon = -1;
+toile.addEventListener("pointerup", lever); toile.addEventListener("pointercancel", lever);
+addEventListener("keydown", e => { if (e.key === " " && e.target.tagName !== "BUTTON") { e.preventDefault(); $("marche").click(); } });
+addEventListener("resize", dimensionner);
+
+lireRegle(); hasard(); dimensionner(); lancer();
+}
+</script>
+</body>
+</html>

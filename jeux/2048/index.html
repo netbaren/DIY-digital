@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#111111">
+<meta name="mobile-web-app-capable" content="yes">
+<title>2048</title>
+<!--
+  2048 – version navigateur du programme Lazarus game2048.lpr.
+  Clavier : flèches = déplacer, R = recommencer, A = pilote automatique.
+  Téléphone : glisser le doigt sur la grille ; boutons en bas.
+-->
+<style>
+:root{--bg:#111;--plateau:#1e1e1e;--badge:#2a2a2a;--txt:#eaeaea;--dim:#bdbdbd}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--txt);
+  font:15px/1.35 "Segoe UI",Roboto,system-ui,sans-serif}
+body{display:flex;justify-content:center;padding:max(10px,env(safe-area-inset-top)) 10px 16px;min-height:100vh}
+.jeu{width:min(94vw,480px)}
+.tete{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+h1{margin:0;font-size:34px;flex:1}
+h1 a{color:inherit;text-decoration:none}
+.badge{background:var(--badge);border-radius:10px;padding:5px 12px;min-width:84px}
+.badge small{display:block;color:var(--dim);font-weight:700;font-size:11px}
+.badge b{font-size:20px}
+#aide{color:var(--dim);font-size:13px;margin:0 0 10px}
+#plateau{position:relative;background:var(--plateau);border-radius:14px;padding:var(--gap);
+  display:grid;gap:var(--gap);touch-action:none;user-select:none;-webkit-user-select:none}
+.case{aspect-ratio:1;border-radius:12px;display:grid;place-items:center;font-weight:800;color:#fff;
+  font-size:var(--fs)}
+.case.v0{background:#2b2b2b}
+.case.nouv{animation:pop .18s ease-out}
+.case.fus{animation:pulse .16s ease-out}
+@keyframes pop{from{transform:scale(.3);opacity:.2}}
+@keyframes pulse{50%{transform:scale(1.12)}}
+#voile{position:absolute;inset:0;border-radius:14px;background:rgba(0,0,0,.82);display:none;
+  flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:16px}
+#voile.vu{display:flex}
+#voile p{margin:0;font-size:22px;font-weight:800}
+.boutons{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:12px}
+button,select{font:700 15px "Segoe UI",Roboto,system-ui,sans-serif;color:var(--txt);background:var(--badge);
+  border:1px solid #555;border-radius:8px;min-height:38px;padding:4px 14px;cursor:pointer;
+  -webkit-tap-highlight-color:transparent}
+button:active{background:#444}
+button.actif{background:#00a050;border-color:#00a050}
+button:focus-visible,select:focus-visible{outline:2px solid #e6c200;outline-offset:2px}
+</style>
+</head>
+<body>
+<div class="jeu">
+  <div class="tete">
+    <h1><a href="../../" title="Retour à l'accueil">2048</a></h1>
+    <div class="badge"><small>SCORE</small><b id="score">0</b></div>
+    <div class="badge"><small>RECORD</small><b id="record">0</b></div>
+  </div>
+  <p id="aide">Glissez le doigt (ou flèches du clavier) pour pousser les tuiles. Deux tuiles égales fusionnent.</p>
+  <div id="plateau">
+    <div id="voile"><p id="voileTxt"></p><div class="boutons" style="margin:0">
+      <button id="continuer">Continuer</button><button id="rejouer">Nouvelle partie</button></div></div>
+  </div>
+  <div class="boutons">
+    <button id="nouveau">Nouvelle partie</button>
+    <button id="auto" title="Touche A">Pilote auto</button>
+    <select id="taille" aria-label="Taille de la grille">
+      <option value="4">4 × 4 → 2048</option>
+      <option value="5">5 × 5 → 4096</option>
+      <option value="6">6 × 6 → 8192</option>
+    </select>
+  </div>
+</div>
+
+<script>
+{
+// ---------- Couleurs (reprises de TileBg/TileFg) ----------
+const FOND = {0:"#2b2b2b",2:"#103c4a",4:"#143a86",8:"#145a32",16:"#7a5a00",32:"#8a3a00",64:"#8a1e1e",
+  128:"#5a1e6e",256:"#2e2e8a",512:"#0b6b6b",1024:"#3a7a00",2048:"#e6c200"};
+const fond  = v => FOND[v] || "#c0c0c0";
+const encre = v => (v >= 2048 ? "#111" : "#fff");
+const cible = n => ({5:4096, 6:8192}[n] || 2048);
+
+const $ = id => document.getElementById(id);
+const plateau = $("plateau");
+const lire = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
+const ecrire = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+
+let S, auto = false, minuterie = null, gagneVu = false, nouvelle = -1, fusions = new Set();
+
+// ---------- Logique du jeu (comme dans game2048.lpr) ----------
+function etatInitial(n) {
+  const s = { n, cible: cible(n), g: Array.from({length:n}, () => Array(n).fill(0)), score: 0 };
+  apparition(s); apparition(s);
+  return s;
+}
+function apparition(s) {
+  const vides = [];
+  for (let r = 0; r < s.n; r++) for (let c = 0; c < s.n; c++) if (!s.g[r][c]) vides.push([r, c]);
+  if (!vides.length) return -1;
+  const [r, c] = vides[Math.floor(Math.random() * vides.length)];
+  s.g[r][c] = Math.random() < 0.10 ? 4 : 2;
+  return r * s.n + c;
+}
+const tourner = g => { const n = g.length, m = g.map(l => l.slice());
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) m[c][n - 1 - r] = g[r][c]; return m; };
+
+// dir : 0 gauche, 1 bas, 2 droite, 3 haut (même convention que le Pascal)
+function deplacer(s, dir) {
+  const n = s.n; let m = s.g.map(l => l.slice()), change = false, gain = 0;
+  const fus = [];                                  // positions des fusions (repère tourné)
+  for (let i = 0; i < dir; i++) m = tourner(m);
+  for (let r = 0; r < n; r++) {
+    const t = m[r].filter(v => v), u = [];
+    for (let i = 0; i < t.length; i++) {
+      if (i + 1 < t.length && t[i] === t[i + 1]) { u.push(t[i] * 2); gain += t[i] * 2; fus.push([r, u.length - 1]); i++; }
+      else u.push(t[i]);
+    }
+    while (u.length < n) u.push(0);
+    if (u.some((v, c) => v !== m[r][c])) change = true;
+    m[r] = u;
+  }
+  // repère les fusions en marquant la grille tournée, puis tourne en sens inverse
+  let marque = Array.from({length:n}, () => Array(n).fill(0));
+  for (const [r, c] of fus) marque[r][c] = 1;
+  for (let i = 0; i < (4 - dir) % 4; i++) { m = tourner(m); marque = tourner(marque); }
+  const pos = new Set();
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (marque[r][c]) pos.add(r * n + c);
+  return { s: change ? { ...s, g: m, score: s.score + gain } : s, change, gain, fus: pos };
+}
+const vides = s => s.g.flat().filter(v => !v).length;
+const maxTuile = s => Math.max(...s.g.flat());
+function peutJouer(s) {
+  if (vides(s)) return true;
+  for (let r = 0; r < s.n; r++) for (let c = 0; c < s.n; c++) {
+    const v = s.g[r][c];
+    if (r + 1 < s.n && s.g[r + 1][c] === v) return true;
+    if (c + 1 < s.n && s.g[r][c + 1] === v) return true;
+  }
+  return false;
+}
+
+// ---------- Pilote automatique (BestMove / Evaluate) ----------
+const lg = v => (v > 1 ? Math.log2(v) | 0 : 0);
+function evaluer(s) {
+  const n = s.n, g = s.g, mx = maxTuile(s);
+  let lisse = 0, fusion = 0, mono = 0;
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+    const v = g[r][c]; if (!v) continue;
+    if (r + 1 < n && g[r + 1][c]) { lisse += Math.abs(lg(v) - lg(g[r + 1][c])); if (g[r + 1][c] === v) fusion++; }
+    if (c + 1 < n && g[r][c + 1]) { lisse += Math.abs(lg(v) - lg(g[r][c + 1])); if (g[r][c + 1] === v) fusion++; }
+  }
+  const ligne = vals => { let p = -1; for (const v of vals) { const e = lg(v);
+    if (p >= 0) mono += e <= p ? p - e : -(e - p) * 1.5; p = e; } };
+  for (let r = 0; r < n; r++) ligne(g[r]);
+  for (let c = 0; c < n; c++) ligne(g.map(l => l[c]));
+  const coin = [g[0][0], g[0][n - 1], g[n - 1][0], g[n - 1][n - 1]].includes(mx) ? 400 : 0;
+  return 270 * vides(s) + 60 * mono + 200 * lg(mx) + coin + 120 * fusion - 40 * lisse + s.score * 0.1;
+}
+function meilleurCoup(s) {
+  let best = -1, bv = -Infinity;
+  for (let d = 0; d < 4; d++) { const m = deplacer(s, d); if (!m.change) continue;
+    const v = evaluer(m.s); if (v > bv) { bv = v; best = d; } }
+  return best;
+}
+function delaiAuto(s) {
+  const tot = s.n * s.n, rempli = (tot - vides(s)) / tot, mx = maxTuile(s);
+  const prog = mx > 0 ? Math.min(1, Math.log(mx) / Math.log(s.cible)) : 0;
+  return Math.round(70 + 190 * (0.6 * rempli * rempli + 0.4 * prog * prog));
+}
+
+// ---------- Actions ----------
+function jouer(dir) {
+  if (!peutJouer(S) || $("voile").classList.contains("vu")) return false;
+  const m = deplacer(S, dir);
+  if (!m.change) return false;
+  S = m.s; fusions = m.fus; nouvelle = apparition(S);
+  dessiner();
+  return true;
+}
+function nouvellePartie() {
+  arreterAuto();
+  S = etatInitial(+$("taille").value); gagneVu = false; nouvelle = -1; fusions = new Set();
+  construire(); dessiner();
+}
+function basculerAuto() { auto ? arreterAuto() : demarrerAuto(); }
+function demarrerAuto() {
+  if (!peutJouer(S)) return;
+  $("voile").classList.remove("vu"); gagneVu = true;   // le pilote continue après la victoire
+  auto = true; $("auto").classList.add("actif"); $("auto").textContent = "Arrêter";
+  const pas = () => {
+    if (!auto) return;
+    const d = meilleurCoup(S);
+    if (d < 0 || !jouer(d)) { arreterAuto(); dessiner(); return; }
+    minuterie = setTimeout(pas, delaiAuto(S));
+  };
+  pas();
+}
+function arreterAuto() {
+  auto = false; clearTimeout(minuterie);
+  $("auto").classList.remove("actif"); $("auto").textContent = "Pilote auto";
+}
+
+// ---------- Affichage ----------
+let cases = [];
+function construire() {
+  plateau.querySelectorAll(".case").forEach(e => e.remove());
+  const n = S.n, gap = n === 4 ? 10 : n === 5 ? 8 : 6;
+  plateau.style.setProperty("--gap", gap + "px");
+  plateau.style.gridTemplateColumns = `repeat(${n},1fr)`;
+  cases = [];
+  for (let i = 0; i < n * n; i++) { const d = document.createElement("div"); d.className = "case";
+    plateau.insertBefore(d, $("voile")); cases.push(d); }
+}
+function dessiner() {
+  const n = S.n, cote = plateau.clientWidth / n;
+  S.g.flat().forEach((v, i) => {
+    const d = cases[i], chiffres = String(v).length;
+    d.textContent = v || "";
+    d.style.background = fond(v); d.style.color = encre(v);
+    d.style.setProperty("--fs", (cote * (chiffres <= 2 ? 0.40 : chiffres === 3 ? 0.32 : chiffres === 4 ? 0.25 : 0.20)) + "px");
+    d.className = "case" + (v ? "" : " v0");
+    if (i === nouvelle) { void d.offsetWidth; d.classList.add("nouv"); }
+    else if (fusions.has(i)) { void d.offsetWidth; d.classList.add("fus"); }
+  });
+  nouvelle = -1; fusions = new Set();
+  $("score").textContent = S.score;
+  const rec = Math.max(+lire("2048.record." + n, 0), S.score);
+  ecrire("2048.record." + n, rec); $("record").textContent = rec;
+
+  const voile = $("voile");
+  if (!gagneVu && maxTuile(S) >= S.cible) {
+    gagneVu = true; arreterAuto();
+    $("voileTxt").textContent = `Bravo ! ${S.cible} atteint`; $("voileTxt").style.color = "#33ff66";
+    $("continuer").hidden = false; voile.classList.add("vu");
+  } else if (!peutJouer(S)) {
+    arreterAuto();
+    $("voileTxt").textContent = "Partie terminée"; $("voileTxt").style.color = "#ff3b30";
+    $("continuer").hidden = true; voile.classList.add("vu");
+  }
+}
+
+// ---------- Commandes ----------
+addEventListener("keydown", e => {
+  if (e.target.tagName === "SELECT") return;
+  const k = e.key.toLowerCase();
+  if (k === "a") { basculerAuto(); return; }
+  if (k === "r") { nouvellePartie(); return; }
+  const d = {arrowleft:0, arrowdown:1, arrowright:2, arrowup:3}[k];
+  if (d !== undefined) { e.preventDefault(); if (!auto) jouer(d); }
+});
+let depart = null;
+plateau.addEventListener("pointerdown", e => { depart = [e.clientX, e.clientY]; });
+plateau.addEventListener("pointerup", e => {
+  if (!depart || auto) { depart = null; return; }
+  const dx = e.clientX - depart[0], dy = e.clientY - depart[1]; depart = null;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < 25) return;
+  jouer(Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 0 : 2) : (dy > 0 ? 1 : 3));
+});
+plateau.addEventListener("pointercancel", () => depart = null);
+$("nouveau").onclick = nouvellePartie;
+$("rejouer").onclick = nouvellePartie;
+$("continuer").onclick = () => $("voile").classList.remove("vu");
+$("auto").onclick = basculerAuto;
+$("taille").onchange = () => { ecrire("2048.taille", $("taille").value); nouvellePartie(); };
+addEventListener("resize", () => dessiner());
+
+$("taille").value = lire("2048.taille", "4");
+nouvellePartie();
+}
+</script>
+</body>
+</html>

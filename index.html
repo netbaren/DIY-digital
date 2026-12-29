@@ -30,6 +30,12 @@ a.carte:hover,a.carte:focus-visible{transform:translateY(-2px);border-color:var(
 .allumette{width:6px;height:52px;border-radius:2px;background:linear-gradient(90deg,#f0d296,#c4965a);position:relative}
 .allumette::before{content:"";position:absolute;left:-3px;top:-6px;width:12px;height:15px;border-radius:50%;
   background:linear-gradient(135deg,#ff7864,#c8231e)}
+.tuiles{display:grid;grid-template-columns:repeat(2,26px);gap:4px}
+.tuiles i{height:26px;border-radius:5px;display:grid;place-items:center;font:800 11px sans-serif;font-style:normal;color:#fff}
+.vie{width:9px;height:9px;border-radius:50%;margin:0 56px 56px 0;box-shadow:11px 0px 0 #ffff00,22px 11px 0 #ffa500,0px 22px 0 #ffa500,11px 22px 0 #ffff00,22px 22px 0 #ffa500,44px 33px 0 #ffa500,55px 33px 0 #ffff00,44px 44px 0 #ffa500,55px 44px 0 #ffa500,33px 55px 0 #ffff00}
+.rosace{width:60px;height:60px;border-radius:50%;border:1px solid #808080;
+  background:repeating-conic-gradient(from 0deg,transparent 0 9deg,#40E0D0 9deg 10deg);
+  -webkit-mask:radial-gradient(circle,#000 0 70%,transparent 71%);mask:radial-gradient(circle,#000 0 100%)}
 footer{margin-top:28px;color:var(--dim);font-size:13px}
 </style>
 </head>
@@ -47,6 +53,21 @@ footer{margin-top:28px;color:var(--dim);font-size:13px}
       <div class="icone"><i class="allumette"></i><i class="allumette"></i><i class="allumette"></i><i class="allumette"></i></div>
       <h2>Marienbad</h2>
       <p>Le jeu des allumettes contre l'ordinateur : trois niveaux, et la variante « qui prend le dernier perd ».</p>
+    </a>
+    <a class="carte" href="jeux/2048/">
+      <div class="icone"><div class="tuiles"><i style="background:#103c4a">2</i><i style="background:#143a86">4</i><i style="background:#8a1e1e">64</i><i style="background:#e6c200;color:#111">2048</i></div></div>
+      <h2>2048</h2>
+      <p>Faites glisser les tuiles pour les fusionner jusqu'à 2048. Avec un pilote automatique pour regarder l'ordinateur jouer.</p>
+    </a>
+    <a class="carte" href="jeux/vie/">
+      <div class="icone"><div class="vie"></div></div>
+      <h2>Jeu de la vie</h2>
+      <p>L'automate de Conway (règle HighLife) : des cellules naissent et meurent jusqu'à l'extinction ou une boucle.</p>
+    </a>
+    <a class="carte" href="jeux/tables/">
+      <div class="icone"><div class="rosace"></div></div>
+      <h2>Tables modulo</h2>
+      <p>Les tables de multiplication dessinées sur un cercle : des rosaces et des cardioïdes qui se transforment.</p>
     </a>
   </div>
   <footer>Astuce : sur le téléphone, menu du navigateur → « Ajouter à l'écran d'accueil ».</footer>

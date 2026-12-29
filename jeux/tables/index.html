@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Tables de multiplication modulo</title>
+<!--
+  Version navigateur du programme Lazarus tablesmultiplication.lpr.
+  Sur un cercle de n points, on relie chaque point i au point (table × i) mod n.
+  Le modulo n grandit pas à pas (de 7, puis de 13, toujours impair) jusqu'à 1036,
+  puis on repart de 10 avec la table du nombre premier suivant.
+-->
+<style>
+:root{--band:#1b1b1b;--txt:#ebebeb;--dim:#8a8a8a;--edge:#555;--err:#ff3b30}
+*{box-sizing:border-box}
+html,body{margin:0;background:#000;color:var(--txt);font:15px/1.35 "Segoe UI",Roboto,system-ui,sans-serif}
+body{display:flex;flex-direction:column;align-items:center;padding:max(8px,env(safe-area-inset-top)) 6px 12px;min-height:100vh}
+.tete{width:var(--cote);display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+h1{margin:0;font-size:20px;color:#40e0d0}
+h1 a{color:inherit;text-decoration:none}
+#etat{color:var(--txt);font-size:16px;font-weight:700;text-align:right;white-space:nowrap}
+#cercle{width:var(--cote);height:var(--cote);display:block}
+form{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-items:center}
+label{font-weight:700}
+#table{width:5.5ch;text-align:center;font:700 17px "Segoe UI",Roboto,system-ui,sans-serif;
+  color:#fff;background:#111;border:2px solid var(--edge);border-radius:8px;padding:6px 2px}
+#table.faux{border-color:var(--err)}
+#table:focus-visible{outline:2px solid #40e0d0;outline-offset:1px}
+button{font:700 15px "Segoe UI",Roboto,system-ui,sans-serif;color:var(--txt);background:var(--band);
+  border:1px solid var(--edge);border-radius:8px;min-height:38px;padding:4px 14px;cursor:pointer;
+  -webkit-tap-highlight-color:transparent}
+button:active{background:#333}
+button:focus-visible{outline:2px solid #40e0d0;outline-offset:2px}
+#erreur{width:100%;min-height:20px;margin:4px 0 0;text-align:center;color:var(--err);font-weight:700;font-size:14px}
+</style>
+</head>
+<body>
+<div class="tete"><h1><a href="../../" title="Retour à l'accueil">Tables modulo</a></h1><div id="etat"></div></div>
+<canvas id="cercle" aria-label="Table de multiplication tracée sur un cercle"></canvas>
+<form id="choix" novalidate>
+  <label for="table">Table du</label>
+  <input id="table" type="text" inputmode="numeric" maxlength="4" autocomplete="off" value="4"
+         aria-describedby="erreur">
+  <button type="submit">Tracer</button>
+  <button type="button" id="pause">❚❚ Pause</button>
+  <p id="erreur" role="alert"></p>
+</form>
+
+<script>
+{
+const MODULO_MAXI = 777, PAUSE_MS = 250, MIN_TABLE = 4, MAX_TABLE = 9999;
+const PALETTE = ["#ff0000","#00ff00","#ffff00","#00ffff","#ff00ff","#ff8000","#0080ff",
+                 "#80ff80","#ff80ff","#ff8080","#c0c0c0","#ffffff"];
+const $ = id => document.getElementById(id);
+const toile = $("cercle"), ctx = toile.getContext("2d");
+
+let table = MIN_TABLE, modulo = 10, couleur = 0, enMarche = true, minuterie = null;
+
+const estPremier = n => { if (n < 2) return false; if (n % 2 === 0) return n === 2;
+  for (let d = 3; d * d <= n; d += 2) if (n % d === 0) return false; return true; };
+const premierApres = n => { let p = n + 1; while (!estPremier(p)) p++; return p; };
+
+// ----- Dessin (DrawTable) -----
+function dessiner() {
+  const w = toile.width, cx = w / 2, cy = w / 2, R = w / 2 - w * 0.05, n = Math.min(modulo, MODULO_MAXI);
+  const dpr = devicePixelRatio || 1;
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, w, w);
+  ctx.strokeStyle = "#808080"; ctx.lineWidth = dpr;
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, 2 * Math.PI); ctx.stroke();
+
+  const pt = k => { const a = 2 * Math.PI * k / n; return [cx + R * Math.sin(a), cy - R * Math.cos(a)]; };
+  // les n points du cercle
+  ctx.fillStyle = "#808080";
+  const rp = n < 200 ? 2 * dpr : 1.2 * dpr;
+  ctx.beginPath();
+  for (let i = 0; i < n; i++) { const [x, y] = pt(i); ctx.moveTo(x + rp, y); ctx.arc(x, y, rp, 0, 2 * Math.PI); }
+  ctx.fill();
+  // numéros des points quand il y en a peu
+  if (n <= 60) {
+    ctx.fillStyle = "#8a8a8a"; ctx.font = `${11 * dpr}px sans-serif`;
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    for (let i = 0; i < n; i++) { const a = 2 * Math.PI * i / n;
+      ctx.fillText(i, cx + R * 1.06 * Math.sin(a), cy - R * 1.06 * Math.cos(a)); }
+  }
+  // les cordes i → table × i mod n, d'une couleur qui change à chaque image
+  ctx.strokeStyle = PALETTE[couleur++ % PALETTE.length]; ctx.lineWidth = dpr;
+  ctx.beginPath();
+  for (let i = 1; i < n; i++) {
+    const [x1, y1] = pt(i), [x2, y2] = pt((table * i) % n);
+    ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+  }
+  ctx.stroke();
+  $("etat").textContent = `table du ${table}  modulo ${n}`;
+}
+
+// ----- Animation (OnTimer) -----
+function avancer() {
+  modulo += modulo < 67 ? 7 : 13;
+  if (modulo % 2 === 0) modulo++;
+  if (modulo > Math.floor(MODULO_MAXI * 4 / 3)) {
+    modulo = 10; table = premierApres(table); $("table").value = table;
+  }
+}
+function tic() {
+  if (!enMarche) return;
+  dessiner(); avancer();
+  minuterie = setTimeout(tic, PAUSE_MS);
+}
+function relancer() { clearTimeout(minuterie); enMarche = true; $("pause").textContent = "❚❚ Pause"; tic(); }
+
+// ----- Saisie contrôlée : un entier supérieur à 3 -----
+const champ = $("table");
+function lireTable() {
+  const s = champ.value.trim();
+  if (!/^\d+$/.test(s)) return "Entrez un nombre entier (chiffres seulement).";
+  const v = +s;
+  if (v < MIN_TABLE) return `La table doit être supérieure à ${MIN_TABLE - 1}.`;
+  if (v > MAX_TABLE) return `La table doit être au plus ${MAX_TABLE}.`;
+  return v;
+}
+function signaler(msg) {
+  $("erreur").textContent = msg || "";
+  champ.classList.toggle("faux", !!msg);
+  champ.setAttribute("aria-invalid", msg ? "true" : "false");
+}
+champ.addEventListener("input", () => {
+  champ.value = champ.value.replace(/\D/g, "");          // on ne garde que les chiffres
+  const r = lireTable(); signaler(typeof r === "string" && champ.value ? r : "");
+});
+$("choix").addEventListener("submit", e => {
+  e.preventDefault();
+  const r = lireTable();
+  if (typeof r === "string") { signaler(r); champ.focus(); champ.select(); return; }
+  signaler(""); champ.blur();
+  table = r; modulo = 10; relancer();
+});
+$("pause").onclick = () => {
+  if (enMarche) { enMarche = false; clearTimeout(minuterie); $("pause").textContent = "▶ Reprendre"; }
+  else relancer();
+};
+
+// ----- Taille du dessin : un carré qui tient dans l'écran -----
+function dimensionner() {
+  const cote = Math.max(260, Math.min(innerWidth - 12, innerHeight - 140, 900));
+  document.body.style.setProperty("--cote", cote + "px");
+  toile.width = toile.height = Math.round(cote * (devicePixelRatio || 1));
+  couleur = Math.max(0, couleur - 1); dessiner();
+}
+addEventListener("resize", dimensionner);
+
+dimensionner(); relancer();
+}
+</script>
+</body>
+</html>
