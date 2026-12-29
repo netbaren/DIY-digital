@@ -34,6 +34,9 @@ button:active{background:#1d2f80}
 button.choisi{background:#2c4bd0}
 button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid #ffd700;outline-offset:2px}
 select{max-width:13em}
+#conseil{color:#ffd700;font-style:italic;font-size:14px;animation:doux 2.4s ease-in-out infinite}
+@keyframes doux{50%{opacity:.45}}
+@media(prefers-reduced-motion:reduce){#conseil{animation:none}}
 .blocs{display:grid;grid-template-columns:1fr 1fr;gap:0 2px;margin-bottom:10px}
 table{width:100%;border-collapse:collapse;background:var(--case)}
 td{border:1px solid var(--bord);padding:5px 8px;vertical-align:top}
@@ -82,6 +85,7 @@ summary{cursor:pointer;color:var(--lien);text-decoration:underline;width:max-con
       <span class="lib">Lieu :</span>
       <select id="lieu" aria-label="Lieu d'observation"></select>
       <button id="gps" title="Utiliser la position du téléphone ou de l'ordinateur">📍 Ma position</button>
+      <span id="conseil" hidden>Sélectionnez le site de votre choix</span>
     </div>
     <div class="barre">
       <span class="lib">Date :</span>
@@ -440,15 +444,15 @@ function actualiser() {
 }
 
 // ======================= Lieu =======================
-function choisirLieu(nom) {
+function choisirLieu(nom, parVous = false) {
   const v = VILLES.find(x => x[0] === nom) || VILLES.find(x => x[0] === LIEU_DEFAUT);
   site = {nom: v[0], lat: v[1], lon: v[2], tz: v[3]};
   $("lieu").value = site.nom; cache = {};
-  ecrire("temps.lieu", site.nom);
+  if (parVous) { ecrire("temps.lieu", site.nom); $("conseil").hidden = true; }
   actualiser();
 }
 $("lieu").innerHTML = VILLES.map(v => `<option>${v[0]}</option>`).join("");
-$("lieu").onchange = e => choisirLieu(e.target.value);
+$("lieu").onchange = e => choisirLieu(e.target.value, true);
 $("gps").onclick = () => {
   if (!navigator.geolocation) return;
   $("gps").textContent = "📍 …";
@@ -457,7 +461,7 @@ $("gps").onclick = () => {
     site = {nom: "Ma position", lat: +pos.coords.latitude.toFixed(4), lon: +pos.coords.longitude.toFixed(4), tz};
     let o = $("lieu").querySelector("option[value='Ma position']");
     if (!o) { o = new Option("Ma position", "Ma position"); $("lieu").prepend(o); }
-    $("lieu").value = "Ma position"; cache = {}; $("gps").textContent = "📍 Ma position"; actualiser();
+    $("lieu").value = "Ma position"; cache = {}; $("conseil").hidden = true; $("gps").textContent = "📍 Ma position"; actualiser();
   }, () => { $("gps").textContent = "📍 Refusé"; setTimeout(() => $("gps").textContent = "📍 Ma position", 2500); },
   {timeout: 15000, maximumAge: 600000});
 };
@@ -493,6 +497,7 @@ function placerHorloge() {
 tel.addEventListener("change", () => { placerHorloge(); actualiser(); });
 placerHorloge();
 addEventListener("resize", () => actualiser());
+$("conseil").hidden = lire("temps.lieu", "") !== "";      // jamais choisi : on le suggère
 choisirLieu(lire("temps.lieu", LIEU_DEFAUT));
 $("actuel").classList.add("choisi");
 const tic = () => { actualiser(); setTimeout(tic, 1000 - (maintenant() % 1000) + 5); };
