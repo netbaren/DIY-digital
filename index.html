@@ -40,6 +40,17 @@ a.carte:hover,a.carte:focus-visible{transform:translateY(-2px);border-color:var(
   background:conic-gradient(from 160deg,#ffff00 0 140deg,#d7d7d7 140deg 152deg,#aaa 152deg 164deg,#787878 164deg 176deg,#000 176deg 340deg,#787878 340deg 360deg)}
 .cadran::before{content:"";position:absolute;left:28px;top:12px;width:4px;height:18px;background:#e61e1e;border-radius:2px;transform-origin:2px 18px;transform:rotate(40deg)}
 .cadran::after{content:"";position:absolute;left:29px;top:6px;width:2px;height:24px;background:#466edc;transform-origin:1px 24px;transform:rotate(200deg)}
+/* Téléphone : cartes plus basses, icône à gauche du texte */
+@media (max-width:600px){
+  body{padding:16px 10px}
+  h1{font-size:26px}
+  p.sous{margin-bottom:14px}
+  .grille{gap:8px}
+  a.carte{display:grid;grid-template-columns:70px 1fr;column-gap:12px;align-items:center;padding:10px 12px}
+  .icone{grid-row:1 / span 2;height:auto;margin:0;justify-content:center;align-items:center;transform:scale(.8)}
+  .carte h2{font-size:17px;margin:0}
+  .carte p{font-size:13px;line-height:1.35}
+}
 footer{margin-top:28px;color:var(--dim);font-size:13px}
 </style>
 </head>
