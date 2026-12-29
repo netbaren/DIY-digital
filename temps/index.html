@@ -59,7 +59,8 @@ summary{cursor:pointer;color:var(--lien);text-decoration:underline;width:max-con
 /* Téléphone : une seule colonne, tableaux l'un sous l'autre */
 @media (max-width:760px){
   .page{grid-template-columns:1fr}
-  .gauche{border-right:0;border-bottom:2px solid #0b1a5a}
+  .gauche{display:none}
+  #placeTel canvas{display:block;width:100%;border-radius:4px;margin-top:4px}
   .horloges{display:grid;grid-template-columns:1fr}
   .blocs{grid-template-columns:1fr;gap:6px}
   .droite{padding:10px 8px 18px}
@@ -98,6 +99,7 @@ summary{cursor:pointer;color:var(--lien);text-decoration:underline;width:max-con
       <table><tbody id="t4"></tbody></table>
     </div>
 
+    <div id="placeTel"></div>
     <div class="citations">
       « L'instant est cette ambiguïté où le temps et l'éternité se touchent. » <b>Søren Kierkegaard</b><br>
       « la distinction entre passé, présent et futur ne garde que la valeur d'une illusion, si tenace soit-elle. » <b>Albert Einstein</b><br>
@@ -404,7 +406,7 @@ function actualiser() {
   const tsl = mod(tempsSideralGreenwich(u) + site.lon / 15, 24);
 
   dessinerCrepuscule(p, J);
-  dessinerSiderale(tsl);
+  if (!tel.matches) dessinerSiderale(tsl);
   $("tsl").textContent = `Site ${site.nom}    TSL ${hms(tsl)}`;
 
   const [pm, pj] = paques(p.an);
@@ -481,6 +483,15 @@ $("formPaques").addEventListener("submit", e => {
   if (ok) tablePaques(v);
 });
 
+// Téléphone : seule l'horloge crépusculaire, placée juste avant les citations
+const tel = matchMedia("(max-width:760px)");
+function placerHorloge() {
+  const toile = $("crep");
+  if (tel.matches) $("placeTel").append(toile);
+  else document.querySelector(".gauche").prepend(toile);
+}
+tel.addEventListener("change", () => { placerHorloge(); actualiser(); });
+placerHorloge();
 addEventListener("resize", () => actualiser());
 choisirLieu(lire("temps.lieu", LIEU_DEFAUT));
 $("actuel").classList.add("choisi");
