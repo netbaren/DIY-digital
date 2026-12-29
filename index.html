@@ -36,6 +36,10 @@ a.carte:hover,a.carte:focus-visible{transform:translateY(-2px);border-color:var(
 .rosace{width:60px;height:60px;border-radius:50%;border:1px solid #808080;
   background:repeating-conic-gradient(from 0deg,transparent 0 9deg,#40E0D0 9deg 10deg);
   -webkit-mask:radial-gradient(circle,#000 0 70%,transparent 71%);mask:radial-gradient(circle,#000 0 100%)}
+.cadran{width:60px;height:60px;border-radius:50%;border:2px solid #ddd;position:relative;
+  background:conic-gradient(from 160deg,#ffff00 0 140deg,#d7d7d7 140deg 152deg,#aaa 152deg 164deg,#787878 164deg 176deg,#000 176deg 340deg,#787878 340deg 360deg)}
+.cadran::before{content:"";position:absolute;left:28px;top:12px;width:4px;height:18px;background:#e61e1e;border-radius:2px;transform-origin:2px 18px;transform:rotate(40deg)}
+.cadran::after{content:"";position:absolute;left:29px;top:6px;width:2px;height:24px;background:#466edc;transform-origin:1px 24px;transform:rotate(200deg)}
 footer{margin-top:28px;color:var(--dim);font-size:13px}
 </style>
 </head>
@@ -68,6 +72,11 @@ footer{margin-top:28px;color:var(--dim);font-size:13px}
       <div class="icone"><div class="rosace"></div></div>
       <h2>Tables modulo</h2>
       <p>Les tables de multiplication dessinées sur un cercle : des rosaces et des cardioïdes qui se transforment.</p>
+    </a>
+    <a class="carte" href="temps/">
+      <div class="icone"><div class="cadran"></div></div>
+      <h2>Avec le temps</h2>
+      <p>Horloge crépusculaire, heure sidérale, jour julien, heure solaire, lever et coucher du Soleil… et quelques mots sur le temps.</p>
     </a>
   </div>
   <footer>Astuce : sur le téléphone, menu du navigateur → « Ajouter à l'écran d'accueil ».</footer>

@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#05070c">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Avec le temps</title>
+<!--
+  « Avec le temps » – version navigateur de l'onglet de jAstroLaz (édition Python,
+  jastrolaz/core/avec_le_temps.py et ui/temps/).
+  Les calculs, faits ici sans Skyfield, suivent les formules simplifiées de Jean Meeus
+  (Astronomical Algorithms) : Soleil à ±0,01°, instants à la minute près.
+  Horizon plat, centre du Soleil à -0°50′ pour le lever et le coucher.
+-->
+<style>
+:root{--fond:#05070c;--case:#000;--bord:#3a3f4a;--txt:#e6e6e6;--dim:#9aa3ad;--mauve:#c88ff0;
+  --lien:#87ceeb;--vert:#40e040;--rouge:#ff3030;--bouton:#0d1a4d}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--fond);color:var(--txt);font:15px/1.35 "Segoe UI",Roboto,system-ui,sans-serif}
+a{color:var(--lien)}
+.page{display:grid;grid-template-columns:minmax(300px,360px) 1fr;min-height:100vh}
+.gauche{background:#000;border-right:2px solid #0b1a5a;display:flex;flex-direction:column}
+.gauche canvas{display:block;width:100%}
+.titreSid{text-align:center;font-weight:700;padding:4px 0;border-top:2px solid #0b1a5a;background:#000}
+#tsl{text-align:center;color:#aaa;padding:4px 0 10px}
+.droite{padding:10px 14px 18px;min-width:0}
+.barre{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px}
+.barre .lib{font-weight:700;margin-right:2px}
+button,select,input{font:600 14px "Segoe UI",Roboto,system-ui,sans-serif;color:#fff;background:var(--bouton);
+  border:1px solid #2c4bd0;border-radius:5px;min-height:32px;padding:3px 11px;-webkit-tap-highlight-color:transparent}
+button{cursor:pointer}
+button:active{background:#1d2f80}
+button.choisi{background:#2c4bd0}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid #ffd700;outline-offset:2px}
+select{max-width:13em}
+.blocs{display:grid;grid-template-columns:1fr 1fr;gap:0 2px;margin-bottom:10px}
+table{width:100%;border-collapse:collapse;background:var(--case)}
+td{border:1px solid var(--bord);padding:5px 8px;vertical-align:top}
+td:first-child{width:52%}
+tr.tete td{font-weight:700}
+.mauve{color:var(--mauve)}
+.ok{color:var(--vert)} .ko{color:var(--rouge)}
+.citations{background:#0b1220;border-radius:4px;padding:10px 14px;margin:16px 0 8px;line-height:1.5}
+h2{margin:14px 0 6px;font-size:20px;background:linear-gradient(90deg,#c88ff0,#40e0d0);
+  -webkit-background-clip:text;background-clip:text;color:transparent}
+.article p{margin:0 0 4px;line-height:1.5}
+details{margin-top:14px}
+summary{cursor:pointer;color:var(--lien);text-decoration:underline;width:max-content;margin-left:auto}
+.paques{margin:8px 0 0 auto;max-width:330px;background:#0b1220;border-radius:4px;padding:10px 12px}
+.paques p{margin:0 0 8px;color:var(--dim);font-size:13px}
+.paques table td{border-color:#222}
+.paques .an{color:#ffd700;font-weight:700}
+#anPaques{width:6ch;text-align:center;padding:3px 4px}
+#anPaques.faux{border-color:var(--rouge)}
+#errPaques{color:var(--rouge);font-size:13px;min-height:18px;margin:4px 0}
+.retour{font-size:13px;color:var(--dim);margin-top:18px}
+.retour a{color:var(--dim)}
+/* Téléphone : une seule colonne, tableaux l'un sous l'autre */
+@media (max-width:760px){
+  .page{grid-template-columns:1fr}
+  .gauche{border-right:0;border-bottom:2px solid #0b1a5a}
+  .horloges{display:grid;grid-template-columns:1fr}
+  .blocs{grid-template-columns:1fr;gap:6px}
+  .droite{padding:10px 8px 18px}
+  td{padding:5px 6px}
+}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="gauche">
+    <canvas id="crep" aria-label="Horloge crépusculaire de 24 heures"></canvas>
+    <div class="titreSid">Heure sidérale</div>
+    <canvas id="sider" aria-label="Horloge sidérale"></canvas>
+    <div id="tsl"></div>
+  </div>
+
+  <div class="droite">
+    <div class="barre">
+      <span class="lib">Lieu :</span>
+      <select id="lieu" aria-label="Lieu d'observation"></select>
+      <button id="gps" title="Utiliser la position du téléphone ou de l'ordinateur">📍 Ma position</button>
+    </div>
+    <div class="barre">
+      <span class="lib">Date :</span>
+      <button data-h="-24">-1 j</button><button data-h="-1">-1 h</button>
+      <button data-h="0" id="actuel">actuel</button>
+      <button data-h="1">+1 h</button><button data-h="24">+1 j</button>
+    </div>
+
+    <div class="blocs">
+      <table><tbody id="t1"></tbody></table>
+      <table><tbody id="t2"></tbody></table>
+    </div>
+    <div class="blocs">
+      <table><tbody id="t3"></tbody></table>
+      <table><tbody id="t4"></tbody></table>
+    </div>
+
+    <div class="citations">
+      « L'instant est cette ambiguïté où le temps et l'éternité se touchent. » <b>Søren Kierkegaard</b><br>
+      « la distinction entre passé, présent et futur ne garde que la valeur d'une illusion, si tenace soit-elle. » <b>Albert Einstein</b><br>
+      « L'avenir n'est jamais que du présent à mettre en ordre. Tu n'as pas à le prévoir, mais à le permettre. » <b>Antoine de Saint-Exupéry</b><br>
+      « La flèche du temps est une propriété de l'entropie seule. » <b>Arthur Eddington</b>
+    </div>
+
+    <h2>J'entretiens avec le temps un rapport étrange, m'a-t-on dit...</h2>
+    <div class="article">
+      <p>Maintes histoires s'inspirent d'une conception du temps de style einsteinien et d'autres, d'une conception du temps de type historique ou subjectif... Un temps lié à l'apprentissage, pourrait-on dire...</p>
+      <p>Parmi elles, la superbe "<a href="https://en.wikipedia.org/wiki/Mimsy_Were_the_Borogoves" target="_blank" rel="noopener">Mimsy Were the Borogoves</a>" de Lewis Padgett où l'on trouve une double temporalité, temporalité d'apprentissage, bien sûr, mais aussi temporalité liée, d'une certaine manière, à une conception einsteinienne du temps...</p>
+      <p>Cette histoire montre également qu'il existe une divergence dans la manière d'appréhender le temps suivant que l'on est un adulte ou un enfant...</p>
+    </div>
+
+    <details id="detPaques">
+      <summary>✝ Calculer la date de Pâques</summary>
+      <div class="paques">
+        <p>Dimanche de Pâques (calendrier grégorien), algorithme de Gauss, variante Meeus/Jones/Butcher.</p>
+        <form id="formPaques" novalidate>
+          Année <input id="anPaques" inputmode="numeric" maxlength="4" autocomplete="off"> <button>Calculer</button>
+        </form>
+        <div id="errPaques" role="alert"></div>
+        <table><tbody id="tPaques"></tbody></table>
+      </div>
+    </details>
+    <div class="retour"><a href="../../">← Bricoles numériques</a></div>
+  </div>
+</div>
+
+<script>
+{
+// ======================= Lieux (Cities.txt de jAstroLaz) =======================
+const VILLES = [["Adelaide",-34.9333,138.6,"Australia/Adelaide"],["Alger",36.8333,3.0,"Africa/Algiers"],["ALMA",-22.9833,-67.75,"America/Santiago"],["Amsterdam",52.3667,4.9,"Europe/Amsterdam"],["Ankara",39.9167,32.9167,"Europe/Istanbul"],["Atacama",-22.9,-68.2,"America/Santiago"],["Banff",51.1833,-115.5667,"America/Edmonton"],["Berlin",52.3333,13.3,"Europe/Berlin"],["Berne",46.95,7.45,"Europe/Zurich"],["Beyrouth",33.8833,35.5167,"Asia/Beirut"],["Bordeaux",44.8333,-0.5167,"Europe/Paris"],["Bruxelles",50.8667,4.3667,"Europe/Brussels"],["Cairo",30.0333,31.35,"Africa/Cairo"],["Canberra",-35.2833,149.1333,"Australia/Sydney"],["Cape Town",-33.9167,18.4167,"Africa/Johannesburg"],["Concordia",-75.1,123.3333,"Etc/GMT-8"],["Dijon",47.3167,5.0333,"Europe/Paris"],["Fairbanks",64.8333,-147.7167,"America/Anchorage"],["Geneve",46.2,6.15,"Europe/Zurich"],["Greenwich",51.4833,-0.0,"Europe/London"],["Grenoble",45.1833,5.7333,"Europe/Paris"],["Grugnay",46.2,7.2167,"Europe/Zurich"],["Hanoi",21.0333,105.8667,"Asia/Bangkok"],["Honolulu",21.3,-157.85,"Pacific/Honolulu"],["Jakarta",6.1667,106.8167,"Asia/Jakarta"],["Jerusalem",31.7833,35.2333,"Asia/Jerusalem"],["Kuala Lumpur",3.1333,101.7,"Asia/Kuala_Lumpur"],["Londres",51.5,-0.0,"Europe/London"],["Los Angeles",33.9167,-118.4,"America/Los_Angeles"],["Luxembourg",49.6,6.1333,"Europe/Luxembourg"],["Lyon",45.75,4.8333,"Europe/Paris"],["Madrid",40.4167,-3.7167,"Europe/Madrid"],["Marseille",43.3,5.3833,"Europe/Paris"],["Mauna Kea",19.8167,-155.4667,"Pacific/Honolulu"],["Melbourne",-37.8167,144.9667,"Australia/Melbourne"],["Miami",25.8167,-80.2667,"America/New_York"],["Montreal",45.5,-73.5667,"America/Toronto"],["Moscou",55.75,37.6167,"Europe/Moscow"],["Nantes",47.2167,-1.55,"Europe/Paris"],["New York",40.7167,-74.0,"America/New_York"],["Nice",43.7,7.2667,"Europe/Paris"],["Nouméa",-22.2667,166.45,"Pacific/Noumea"],["Nuuk",64.1833,-51.7333,"America/Nuuk"],["Oslo",59.9167,10.75,"Europe/Oslo"],["Papeete",-17.5333,-149.5667,"Pacific/Tahiti"],["Paranal",-24.6333,-70.4,"America/Santiago"],["Paris",48.85,2.35,"Europe/Paris"],["Pékin",39.9167,116.4167,"Asia/Shanghai"],["Perth",-31.95,115.8667,"Australia/Perth"],["Québec",46.8167,-71.2167,"America/Toronto"],["Queenstown",-45.0333,168.6667,"Pacific/Auckland"],["Reykjavik",64.1333,-21.9333,"Atlantic/Reykjavik"],["Rio",-22.9,-43.2,"America/Sao_Paulo"],["Rome",41.9,12.5,"Europe/Rome"],["Rovaniemi",66.5,25.7333,"Europe/Helsinki"],["Santiago",-33.45,-70.6667,"America/Santiago"],["Seattle",47.6167,-122.3333,"America/Los_Angeles"],["Strasbourg",48.5833,7.75,"Europe/Paris"],["Sydney",-33.8667,151.2167,"Australia/Sydney"],["Tokyo",35.6667,139.75,"Asia/Tokyo"],["Tunis",36.8,10.1833,"Africa/Tunis"],["Uluru",-25.35,131.0333,"Australia/Darwin"],["Ushuaia",-54.8,-68.3,"America/Argentina/Ushuaia"],["Vancouver",49.2833,-123.1167,"America/Vancouver"],["Zurich",47.3833,8.5333,"Europe/Zurich"],["@Arecibo",18.35,-66.75,"America/Puerto_Rico"],["@Asiago",45.85,11.5667,"Europe/Rome"],["@Byurakan",40.3333,44.3,"Asia/Yerevan"],["@Calar Alto",37.2333,-2.5333,"Europe/Madrid"],["@Cerro Tololo",-30.1667,-70.8167,"America/Santiago"],["@Effelsberg",50.5333,6.8833,"Europe/Berlin"],["@Green Bank",38.4333,-79.85,"America/New_York"],["@Hte-Provence",43.9333,5.7167,"Europe/Paris"],["@Jodrell Bank",53.2333,-2.3,"Europe/London"],["@Jungfraujoch",46.55,7.9833,"Europe/Zurich"],["@Kitt Peak",31.9667,-111.6,"America/Phoenix"],["@Kodaikanal",10.2333,77.4667,"Asia/Kolkata"],["@La Palma",28.7667,-17.8833,"Atlantic/Canary"],["@La Silla",-29.25,-70.7333,"America/Santiago"],["@Las Campanas",-29.0,-70.7,"America/Santiago"],["@Lick",37.3333,-121.65,"America/Los_Angeles"],["@Lowell",35.2,-111.6833,"America/Phoenix"],["@McDonald",30.6667,-104.0167,"America/Chicago"],["@Mt Pourpre",32.0667,118.8167,"Asia/Shanghai"],["@Mt Wilson",34.2167,-118.0667,"America/Los_Angeles"],["@Nobeyama",35.9333,138.4833,"Asia/Tokyo"],["@Palomar",33.35,-116.8667,"America/Los_Angeles"],["@Parkes",-33.0,148.2667,"Australia/Sydney"],["@Pic du Midi",42.9333,0.15,"Europe/Paris"],["@Pico dos Dias @Pico dos Dias",-22.5333,-45.5833,"America/Sao_Paulo"],["@Pulkovo",59.7667,30.3333,"Europe/Moscow"],["@San Pedro Mar @San Pedro Mar",31.05,-115.4667,"America/Tijuana"],["@Sauverny",46.3,6.1333,"Europe/Zurich"],["@Siding Spring @Siding Spring",-31.2833,149.0667,"Australia/Sydney"],["@Sutherland",-32.3833,20.8167,"Africa/Johannesburg"],["@Vatican Obs",41.75,12.65,"Europe/Rome"],["@Victoria DAO",48.5167,-123.4167,"America/Vancouver"],["@VLA",34.0833,-107.6167,"America/Denver"],["@Xinglong",40.4,117.5667,"Asia/Shanghai"],["@Yerkes",42.5667,-88.55,"America/Chicago"],["@Zelentchouk",43.65,41.45,"Europe/Moscow"]];            // [nom, latitude °N, longitude °E, zone IANA]
+const LIEU_DEFAUT = "Grugnay";
+
+const $ = id => document.getElementById(id);
+const rad = Math.PI / 180, deg = 180 / Math.PI;
+const mod = (a, b) => ((a % b) + b) % b;
+const lire = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
+const ecrire = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+
+let site;                              // {nom, lat, lon, tz}
+
+// ======================= Fuseaux horaires (sans bibliothèque) =======================
+const formats = {};
+function partiesLocales(ms, tz) {      // {an, mois, jour, h, mi, s} à l'heure du lieu
+  const f = formats[tz] ||= new Intl.DateTimeFormat("en-US", {timeZone: tz, hourCycle: "h23",
+    year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric"});
+  const p = {}; for (const x of f.formatToParts(new Date(ms))) p[x.type] = +x.value;
+  return {an: p.year, mois: p.month, jour: p.day, h: p.hour % 24, mi: p.minute, s: p.second};
+}
+function decalageH(ms, tz) {           // heures d'avance sur UTC à cet instant
+  const p = partiesLocales(ms, tz);
+  return (Date.UTC(p.an, p.mois - 1, p.jour, p.h, p.mi, p.s) - Math.floor(ms / 1000) * 1000) / 3.6e6;
+}
+function estEte(ms, tz) {
+  const a = new Date(ms).getUTCFullYear();
+  const hiver = Math.min(decalageH(Date.UTC(a, 0, 1), tz), decalageH(Date.UTC(a, 6, 1), tz));
+  return decalageH(ms, tz) > hiver;
+}
+const minuitLocal = (an, mois, jour, tz) => {  // instant UTC (ms) de 0 h locale
+  const midi = Date.UTC(an, mois - 1, jour, 12);
+  return Date.UTC(an, mois - 1, jour) - decalageH(midi - decalageH(midi, tz) * 3.6e6, tz) * 3.6e6;
+};
+
+// ======================= Astronomie (J. Meeus) =======================
+const jourJulien = ms => ms / 864e5 + 2440587.5;
+function soleil(ms) {                  // déclinaison (°), ascension droite (h), équation du temps (min, vrai − moyen)
+  const T = (jourJulien(ms) - 2451545) / 36525;
+  const L0 = mod(280.46646 + 36000.76983 * T + 0.0003032 * T * T, 360);
+  const M = (357.52911 + 35999.05029 * T - 0.0001537 * T * T) * rad;
+  const e = 0.016708634 - 0.000042037 * T;
+  const C = (1.914602 - 0.004817 * T - 0.000014 * T * T) * Math.sin(M)
+          + (0.019993 - 0.000101 * T) * Math.sin(2 * M) + 0.000289 * Math.sin(3 * M);
+  const om = (125.04 - 1934.136 * T) * rad;
+  const lam = (L0 + C - 0.00569 - 0.00478 * Math.sin(om)) * rad;
+  const eps = (23.439291 - 0.0130042 * T + 0.00256 * Math.cos(om)) * rad;
+  const dec = Math.asin(Math.sin(eps) * Math.sin(lam)) * deg;
+  const ad = mod(Math.atan2(Math.cos(eps) * Math.sin(lam), Math.cos(lam)) * deg, 360) / 15;
+  const y = Math.tan(eps / 2) ** 2, l = L0 * rad;
+  const E = y * Math.sin(2 * l) - 2 * e * Math.sin(M) + 4 * e * y * Math.sin(M) * Math.cos(2 * l)
+          - 0.5 * y * y * Math.sin(4 * l) - 1.25 * e * e * Math.sin(2 * M);
+  return {dec, ad, eqt: E * deg * 4};
+}
+function tempsSideralGreenwich(ms) {   // heures
+  const jd = jourJulien(ms), T = (jd - 2451545) / 36525;
+  return mod(280.46061837 + 360.98564736629 * (jd - 2451545) + 0.000387933 * T * T - T * T * T / 38710000, 360) / 15;
+}
+function hauteur(ms, lat, lon) {       // hauteur du Soleil (°)
+  const s = soleil(ms);
+  const H = (tempsSideralGreenwich(ms) * 15 + lon - s.ad * 15) * rad;
+  return Math.asin(Math.sin(lat * rad) * Math.sin(s.dec * rad)
+                 + Math.cos(lat * rad) * Math.cos(s.dec * rad) * Math.cos(H)) * deg;
+}
+// Instant (ms UTC) du passage au méridien (sens 0), ou du passage à la hauteur h0
+// le matin (sens −1) / le soir (sens +1), pour le jour civil an-mois-jour. null si jamais atteint.
+function evenement(an, mois, jour, lat, lon, h0, sens) {
+  const base = Date.UTC(an, mois - 1, jour);
+  let t = base + (12 - lon / 15) * 3.6e6;
+  for (let k = 0; k < 5; k++) {
+    const s = soleil(t);
+    const transit = base + (12 - lon / 15 - s.eqt / 60) * 3.6e6;
+    if (!sens) { t = transit; continue; }
+    const cosH = (Math.sin(h0 * rad) - Math.sin(lat * rad) * Math.sin(s.dec * rad))
+               / (Math.cos(lat * rad) * Math.cos(s.dec * rad));
+    if (cosH < -1 || cosH > 1) return null;
+    t = transit + sens * Math.acos(cosH) * deg / 15 * 3.6e6;
+  }
+  return t;
+}
+const H_LEVER = -50 / 60;
+const SEUILS = [-18, -12, -6, H_LEVER];          // nuit | astro | nautique | civil | jour
+function dureeJour(an, mois, jour, lat, lon) {   // heures, NaN si jour ou nuit polaire
+  const l = evenement(an, mois, jour, lat, lon, H_LEVER, -1), c = evenement(an, mois, jour, lat, lon, H_LEVER, 1);
+  return l === null || c === null ? NaN : (c - l) / 3.6e6;
+}
+function paques(a) {                             // Meeus / Jones / Butcher
+  const b = Math.floor(a / 100), c = a % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25),
+        g = Math.floor((b - f + 1) / 3), h = (19 * (a % 19) + b - d - g + 15) % 30, i = Math.floor(c / 4),
+        k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor(((a % 19) + 11 * h + 22 * l) / 451),
+        n = h + l - 7 * m + 114;
+  return [Math.floor(n / 31), (n % 31) + 1];     // [mois, jour]
+}
+
+// ======================= Calculs du jour (mis en cache) =======================
+let cache = {};
+function calculsDuJour(an, mois, jour) {
+  const cle = `${site.nom}|${site.lat}|${site.lon}|${an}-${mois}-${jour}`;
+  if (cache.cle === cle) return cache;
+  const {lat, lon, tz} = site;
+  const inst = {transit: evenement(an, mois, jour, lat, lon, 0, 0)};
+  for (const [nom, h] of [["astronomique", -18], ["nautique", -12], ["civil", -6], ["lever", H_LEVER]])
+    inst[nom] = [evenement(an, mois, jour, lat, lon, h, -1), evenement(an, mois, jour, lat, lon, h, 1)];
+  // secteurs de 5 minutes pour l'horloge crépusculaire
+  const zero = minuitLocal(an, mois, jour, tz), bandes = [];
+  for (let k = 0; k < 288; k++) {
+    const h = hauteur(zero + (k * 5 + 2.5) * 6e4, lat, lon);
+    bandes.push(SEUILS.filter(s => h > s).length);
+  }
+  // durées du jour : aujourd'hui, veille, extrêmes de l'année et de la précédente
+  const d = dureeJour(an, mois, jour, lat, lon);
+  const v = new Date(Date.UTC(an, mois - 1, jour - 1));
+  const veille = dureeJour(v.getUTCFullYear(), v.getUTCMonth() + 1, v.getUTCDate(), lat, lon);
+  const ext = [];
+  for (const a of [an - 1, an]) {
+    let mini = [null, Infinity], maxi = [null, -Infinity];
+    for (let t = Date.UTC(a, 0, 1); t < Date.UTC(a + 1, 0, 1); t += 864e5) {
+      const x = new Date(t), du = dureeJour(a, x.getUTCMonth() + 1, x.getUTCDate(), lat, lon);
+      if (!isFinite(du)) continue;
+      if (du < mini[1]) mini = [t, du];
+      if (du > maxi[1]) maxi = [t, du];
+    }
+    ext.push(mini, maxi);
+  }
+  const auj = Date.UTC(an, mois - 1, jour);
+  const passes = ext.filter(e => e[0] !== null && e[0] <= auj).sort((p, q) => q[0] - p[0]);
+  const depuis = passes[0] || null;
+  const [aube, crep] = inst.civil, [lev, cou] = inst.lever;
+  cache = {cle, inst, bandes, duree: d, variation: d - veille, mini: ext[2], maxi: ext[3], depuis,
+    cumul: depuis ? d - depuis[1] : NaN,
+    matin: aube !== null && lev !== null ? (lev - aube) / 3.6e6 : NaN,
+    soir: crep !== null && cou !== null ? (crep - cou) / 3.6e6 : NaN};
+  return cache;
+}
+
+// ======================= Mise en forme =======================
+const z2 = n => String(n).padStart(2, "0");
+function hms(h, signe = false) {
+  if (!isFinite(h)) return "--:--:--";
+  const s = Math.round(Math.abs(h) * 3600);
+  const t = `${z2(Math.floor(s / 3600))}:${z2(Math.floor(s / 60) % 60)}:${z2(s % 60)}`;
+  return signe ? (h >= 0 ? "+" : "-") + t : t;
+}
+const hm = h => { if (!isFinite(h)) return "--h--"; const m = Math.round(h * 60); return `${Math.floor(m / 60)}h${z2(m % 60)}`; };
+const ms_ = h => { if (!isFinite(h)) return "--:--"; const s = Math.round(Math.abs(h) * 3600);
+  return `${h >= 0 ? "+" : "-"}${z2(Math.floor(s / 60))}:${z2(s % 60)}`; };
+const heureLoc = t => { if (t === null) return "--:--"; const p = partiesLocales(t, site.tz); return `${z2(p.h)}:${z2(p.mi)}`; };
+const jjmm = t => { const x = new Date(t); return `${z2(x.getUTCDate())}/${z2(x.getUTCMonth() + 1)}`; };
+const jjmmaaaa = t => jjmm(t) + "/" + new Date(t).getUTCFullYear();
+const dateHeure = p => `${p.an}-${z2(p.mois)}-${z2(p.jour)} ${z2(p.h)}:${z2(p.mi)}:${z2(p.s)}`;
+function semaineISO(an, mois, jour) {
+  const d = new Date(Date.UTC(an, mois - 1, jour)), j = (d.getUTCDay() + 6) % 7;
+  d.setUTCDate(d.getUTCDate() - j + 3);
+  const premier = new Date(Date.UTC(d.getUTCFullYear(), 0, 4));
+  return 1 + Math.round(((d - premier) / 864e5 - 3 + ((premier.getUTCDay() + 6) % 7)) / 7);
+}
+const quantieme = (an, mois, jour) => Math.round((Date.UTC(an, mois - 1, jour) - Date.UTC(an, 0, 1)) / 864e5) + 1;
+const nomDecalage = h => "UTC" + (h >= 0 ? "+" : "−") + (Number.isInteger(h) ? Math.abs(h) : Math.abs(h).toFixed(1).replace(".", ","));
+
+function remplir(id, lignes) {
+  $(id).innerHTML = lignes.map(([a, b, cls = ""], k) =>
+    `<tr class="${k === 0 ? "tete" : ""}"><td class="${k === 0 ? "mauveSi" : ""}">${a}</td><td class="${cls}">${b}</td></tr>`).join("");
+}
+
+// ======================= Horloge propre à la page (boutons ±1 h, ±1 j) =======================
+let origine = null, t0 = 0;                      // instant choisi et moment où il l'a été
+const maintenant = () => origine === null ? Date.now() : origine + (performance.now() - t0);
+function decaler(h) {
+  origine = h === 0 ? null : maintenant() + h * 3.6e6; t0 = performance.now();
+  $("actuel").classList.toggle("choisi", origine === null);
+  actualiser();
+}
+
+// ======================= Dessin des horloges =======================
+const BANDES = ["#000000", "#787878", "#aaaaaa", "#d7d7d7", "#ffff00"];
+function preparer(toile, hauteurCss) {
+  const l = toile.clientWidth, dpr = devicePixelRatio || 1;
+  if (toile.width !== Math.round(l * dpr) || toile.height !== Math.round(hauteurCss * dpr)) {
+    toile.width = Math.round(l * dpr); toile.height = Math.round(hauteurCss * dpr);
+    toile.style.height = hauteurCss + "px";
+  }
+  const c = toile.getContext("2d"); c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return [c, l, hauteurCss];
+}
+const pt = (cx, cy, r, a) => [cx + r * Math.sin(a * rad), cy - r * Math.cos(a * rad)];
+function aiguille(c, cx, cy, r, a, coul, ep) {
+  const [x, y] = pt(cx, cy, r, a);
+  c.strokeStyle = coul; c.lineWidth = ep; c.lineCap = "round";
+  c.beginPath(); c.moveTo(cx, cy); c.lineTo(x, y); c.stroke();
+}
+
+function dessinerCrepuscule(p, J) {     // d'après TwilightClock de J. Giesen
+  const toile = $("crep"), larg = toile.clientWidth;
+  const [c, w, h] = preparer(toile, Math.min(larg + 70, 440));
+  c.fillStyle = "#141820"; c.fillRect(0, 0, w, h);
+  c.font = "12px Consolas, 'Courier New', monospace"; c.textBaseline = "alphabetic";
+  const leg = [["Crép. astronomique", "astronomique", 1], ["Crép. nautique", "nautique", 2],
+               ["Crép. civil", "civil", 3], ["Lever / coucher", "lever", 4]];
+  leg.forEach(([txt, g, b], k) => {
+    const y = 16 + k * 16;
+    c.fillStyle = BANDES[b]; c.fillRect(10, y - 9, 9, 9); c.fillRect(w - 19, y - 9, 9, 9);
+    c.fillStyle = "#e6e6e6";
+    c.fillText(`${txt.padEnd(19)}${heureLoc(J.inst[g][0])}  ${heureLoc(J.inst[g][1])}`, 26, y);
+  });
+  c.fillStyle = "#c83c3c"; c.fillText("Horizon théorique (sans relief)", 26, 16 + 4 * 16 + 2);
+
+  const haut = 96, bas = h - 24;
+  const r = Math.max(40, Math.min(w / 2 - 30, (bas - haut) / 2 - 16));
+  const cx = w / 2, cy = haut + (bas - haut) / 2;
+  const angle = hh => (hh - 12) * 15;            // 12 h en haut, 18 h à droite, 0 h en bas
+  const n = J.bandes.length;
+  for (let k = 0; k < n;) {
+    let fin = k; while (fin + 1 < n && J.bandes[fin + 1] === J.bandes[k]) fin++;
+    const a1 = (angle(k * 24 / n) - 90) * rad, a2 = (angle((fin + 1) * 24 / n) - 90) * rad;
+    c.fillStyle = BANDES[J.bandes[k]];
+    c.beginPath(); c.moveTo(cx, cy); c.arc(cx, cy, r, a1, a2); c.closePath(); c.fill();
+    k = fin + 1;
+  }
+  c.strokeStyle = "#dcdcdc"; c.lineWidth = 1.2; c.beginPath(); c.arc(cx, cy, r, 0, 2 * Math.PI); c.stroke();
+  c.font = "12px sans-serif"; c.textAlign = "center"; c.textBaseline = "middle";
+  for (let hh = 0; hh < 24; hh++) {
+    const [x1, y1] = pt(cx, cy, r, angle(hh)), [x2, y2] = pt(cx, cy, r + (hh % 3 ? 5 : 8), angle(hh));
+    c.strokeStyle = "#e61e1e"; c.lineWidth = 1.2; c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke();
+    if (hh % 3 === 0) { const [x, y] = pt(cx, cy, r + 18, angle(hh)); c.fillStyle = "#e61e1e"; c.fillText(hh, x, y); }
+  }
+  for (const t of J.inst.lever) if (t !== null) {
+    const q = partiesLocales(t, site.tz);
+    aiguille(c, cx, cy, r, angle(q.h + q.mi / 60), "#e61e1e", 2);
+  }
+  const hDec = p.h + p.mi / 60 + p.s / 3600;
+  aiguille(c, cx, cy, r * 0.95, p.s * 6, "#00aa00", 1.5);
+  aiguille(c, cx, cy, r * 0.75, (p.mi + p.s / 60) * 6, "#466edc", 3);
+  aiguille(c, cx, cy, r * 0.5, angle(hDec), "#e61e1e", 6);
+  c.fillStyle = "#fff"; c.beginPath(); c.arc(cx, cy, 4, 0, 2 * Math.PI); c.fill();
+  c.fillStyle = "#78bee6"; c.font = "italic 12px sans-serif";
+  c.fillText("D'après TwilightClock de J. Giesen, www.GeoAstro.de", w / 2, h - 11);
+  c.textAlign = "start";
+}
+
+function dessinerSiderale(tsl) {
+  const toile = $("sider"), larg = toile.clientWidth;
+  const [c, w, h] = preparer(toile, Math.min(larg, 380) + 10);
+  c.fillStyle = "#000"; c.fillRect(0, 0, w, h);
+  const r = Math.min(w, h - 34) / 2 - 14, cx = w / 2, cy = 10 + r + 4;
+  c.strokeStyle = "#fff"; c.lineWidth = 2; c.beginPath(); c.arc(cx, cy, r, 0, 2 * Math.PI); c.stroke();
+  c.textAlign = "center"; c.textBaseline = "middle"; c.font = "13px sans-serif"; c.fillStyle = "#fff";
+  for (let hh = 0; hh < 24; hh++) {
+    const a = hh * 15, [x1, y1] = pt(cx, cy, r, a), [x2, y2] = pt(cx, cy, r - (hh % 6 ? 7 : 14), a);
+    c.lineWidth = hh % 6 ? 1.5 : 3; c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke();
+    const [x, y] = pt(cx, cy, r - 26, a); c.fillText(hh, x, y);
+  }
+  c.fillStyle = "#8c8c8c"; c.font = "11px sans-serif";
+  for (let m = 0; m < 60; m += 5) { const [x, y] = pt(cx, cy, r * 0.62, m * 6); c.fillText(m, x, y); }
+  const s = tsl * 3600;
+  aiguille(c, cx, cy, r * 0.55, (s / 3600) * 15, "#fff", 5);
+  aiguille(c, cx, cy, r * 0.85, ((s / 60) % 60) * 6, "#fff", 3.5);
+  aiguille(c, cx, cy, r * 0.9, (s % 60) * 6, "#e61e1e", 1.2);
+  c.fillStyle = "#e61e1e"; c.strokeStyle = "#fff"; c.lineWidth = 2;
+  c.beginPath(); c.arc(cx, cy, 5, 0, 2 * Math.PI); c.fill(); c.stroke();
+  c.font = "13px sans-serif";
+  c.fillText(`Lat ${site.lat >= 0 ? "+" : ""}${site.lat.toFixed(2)}°   Lon ${site.lon >= 0 ? "+" : ""}${site.lon.toFixed(2)}°`, w / 2, cy + r + 13);
+  c.textAlign = "start";
+}
+
+// ======================= Mise à jour, chaque seconde =======================
+function actualiser() {
+  const u = Math.floor(maintenant() / 1000) * 1000;
+  const p = partiesLocales(u, site.tz), pu = partiesLocales(u, "UTC");
+  const J = calculsDuJour(p.an, p.mois, p.jour);
+  const dec = decalageH(u, site.tz), s = soleil(u);
+  const jd = jourJulien(u);
+  const hsv = mod(u / 3.6e6 + site.lon / 15 + s.eqt / 60, 24);
+  const ecart = dec - site.lon / 15 - s.eqt / 60;
+  const tsl = mod(tempsSideralGreenwich(u) + site.lon / 15, 24);
+
+  dessinerCrepuscule(p, J);
+  dessinerSiderale(tsl);
+  $("tsl").textContent = `Site ${site.nom}    TSL ${hms(tsl)}`;
+
+  const [pm, pj] = paques(p.an);
+  remplir("t1", [
+    ["Quelle heure est-il ?", `${dateHeure(pu)} UTC`],
+    ["Heure locale", `${dateHeure(p)}`],
+    ["Décalage / UTC", `${nomDecalage(dec)} (heure d'${estEte(u, site.tz) ? "été" : "hiver"})`],
+    ["Quantième annuel", quantieme(p.an, p.mois, p.jour)],
+    ["Jour julien UTC", jd.toFixed(7)],
+    ["MJD", (jd - 2400000.5).toFixed(6)],
+    ["Temps sidéral local", hms(tsl)]]);
+  remplir("t2", [
+    ["Paramètres solaires", ""],
+    ["Heure solaire vraie", hms(hsv)],
+    ["Heure locale − heure solaire", hms(ecart, true)],
+    ["Semaine ISO", semaineISO(p.an, p.mois, p.jour)],
+    ["Équation du temps (EN)", `${s.eqt >= 0 ? "+" : ""}${s.eqt.toFixed(2)} min`],
+    ["Équation du temps (FR)", `${-s.eqt >= 0 ? "+" : ""}${(-s.eqt).toFixed(2)} min`],
+    ["Pâques " + p.an, `${z2(pj)}/${z2(pm)}/${p.an}`]]);
+  remplir("t3", [
+    ["Aube & crépuscule", "horizon plat (−0°50′), heures locales"],
+    ["Passage au méridien", heureLoc(J.inst.transit)],
+    ["Lever / coucher", `${heureLoc(J.inst.lever[0])}   ${heureLoc(J.inst.lever[1])}`],
+    ["Durée du jour", hm(J.duree)]]);
+  remplir("t4", [
+    ["Variation de la durée du jour", ms_(J.variation), J.variation < 0 ? "ko" : "ok"],
+    ["Variation cumulée", hms(J.cumul, true) + (J.depuis ? ` depuis le ${jjmmaaaa(J.depuis[0])}` : ""), J.cumul < 0 ? "ko" : "ok"],
+    ["Durées mini / maxi", J.mini[0] === null ? "—" : `${hm(J.mini[1])} (${jjmm(J.mini[0])})  /  ${hm(J.maxi[1])} (${jjmm(J.maxi[0])})`],
+    ["Crépuscules civils", `matin ${hm(J.matin)}  /  soir ${hm(J.soir)}`]]);
+  document.querySelectorAll(".mauveSi").forEach((td, k) => td.classList.toggle("mauve", td.textContent === "Aube & crépuscule"));
+}
+
+// ======================= Lieu =======================
+function choisirLieu(nom) {
+  const v = VILLES.find(x => x[0] === nom) || VILLES.find(x => x[0] === LIEU_DEFAUT);
+  site = {nom: v[0], lat: v[1], lon: v[2], tz: v[3]};
+  $("lieu").value = site.nom; cache = {};
+  ecrire("temps.lieu", site.nom);
+  actualiser();
+}
+$("lieu").innerHTML = VILLES.map(v => `<option>${v[0]}</option>`).join("");
+$("lieu").onchange = e => choisirLieu(e.target.value);
+$("gps").onclick = () => {
+  if (!navigator.geolocation) return;
+  $("gps").textContent = "📍 …";
+  navigator.geolocation.getCurrentPosition(pos => {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    site = {nom: "Ma position", lat: +pos.coords.latitude.toFixed(4), lon: +pos.coords.longitude.toFixed(4), tz};
+    let o = $("lieu").querySelector("option[value='Ma position']");
+    if (!o) { o = new Option("Ma position", "Ma position"); $("lieu").prepend(o); }
+    $("lieu").value = "Ma position"; cache = {}; $("gps").textContent = "📍 Ma position"; actualiser();
+  }, () => { $("gps").textContent = "📍 Refusé"; setTimeout(() => $("gps").textContent = "📍 Ma position", 2500); },
+  {timeout: 15000, maximumAge: 600000});
+};
+document.querySelectorAll("[data-h]").forEach(b => b.onclick = () => decaler(+b.dataset.h));
+
+// ======================= Pâques =======================
+function tablePaques(centre) {
+  $("tPaques").innerHTML = "<tr><td><i>Année</i></td><td><i>Pâques</i></td></tr>" +
+    Array.from({length: 6}, (_, k) => centre - 2 + k).map(a => { const [m, j] = paques(a);
+      const cl = a === centre ? ' class="an"' : "";
+      return `<tr><td${cl}>${a}</td><td${cl}>${z2(j)}/${z2(m)}/${a}</td></tr>`; }).join("");
+}
+$("detPaques").addEventListener("toggle", () => {
+  if (!$("detPaques").open) return;
+  const a = new Date(maintenant()).getUTCFullYear(); $("anPaques").value = a; tablePaques(a);
+});
+$("anPaques").addEventListener("input", e => e.target.value = e.target.value.replace(/\D/g, ""));
+$("formPaques").addEventListener("submit", e => {
+  e.preventDefault();
+  const v = +$("anPaques").value, ok = /^\d{4}$/.test($("anPaques").value) && v >= 1583;
+  $("anPaques").classList.toggle("faux", !ok);
+  $("errPaques").textContent = ok ? "" : "Année grégorienne de 1583 à 9999.";
+  if (ok) tablePaques(v);
+});
+
+addEventListener("resize", () => actualiser());
+choisirLieu(lire("temps.lieu", LIEU_DEFAUT));
+$("actuel").classList.add("choisi");
+const tic = () => { actualiser(); setTimeout(tic, 1000 - (maintenant() % 1000) + 5); };
+tic();
+
+// Pour les essais : window.__temps = {fixer(ms, lieu)}
+window.__temps = {fixer(ms, lieu) { origine = ms; t0 = performance.now(); if (lieu) choisirLieu(lieu); actualiser(); }};
+}
+</script>
+</body>
+</html>
