@@ -54,14 +54,17 @@ Toute modification déposée sur `main` est en ligne au bout d'une minute enviro
 | **Chrome** (ordinateur, Android) | oui | **oui — recommandé** |
 | Firefox | oui | oui |
 | Safari (iPhone, Mac) | oui | oui en principe (non testé) |
-| **Microsoft Edge** | oui | **problème** : reste souvent bloquée sur « CONNEXION… » puis abandonne, ou démarre au bout de 30 à 50 s |
+| **Microsoft Edge** | oui | oui, avec une particularité (voir ci-dessous) |
 
-> **Edge et la radio** : le même fichier démarre en une seconde dans Chrome sur le même
-> ordinateur ; le réseau et les stations ne sont donc pas en cause. La cause probable est un
-> réglage d'Edge (prévention du pistage, lecture automatique des médias) ou une extension.
-> À essayer dans Edge : une fenêtre *InPrivate* (sans extensions), `edge://settings/privacy`
-> (prévention du pistage sur « De base »), `edge://settings/content/mediaAutoplay` (« Autoriser »).
-> Le plus simple reste d'**ouvrir la radio dans Chrome**.
+> **Edge et la radio** : Edge (version 159 testée, sous Windows) met **30 à 60 secondes** à démarrer
+> un flux radio **MP3** en direct, alors qu'il lit immédiatement les flux **AAC** (et que Chrome lit
+> les deux tout de suite). Ni le réseau ni les stations ne sont en cause : le son arrive, mais Edge
+> tarde à le lire.
+> La radio en tient compte : dans Edge, elle prend automatiquement la **version AAC** des stations
+> qui en ont une (13 des 15 stations d'origine ; l'afficheur indique « AAC ») et patiente jusqu'à
+> **90 secondes** pour les autres (BFM Radio, TSF Jazz), en affichant « EDGE : MP3 LENT ».
+> Les stations ajoutées depuis l'annuaire en MP3 démarrent donc lentement dans Edge ; dans Chrome,
+> tout démarre en une seconde, avec le vrai spectre.
 
 ### Sur téléphone
 
