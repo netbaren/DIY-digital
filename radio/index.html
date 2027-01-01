@@ -217,23 +217,26 @@ select{width:100%;background:var(--lcd);color:var(--snow);border:1px solid #333;
 // ===================== Stations d'origine =====================
 const BUILTIN = [
   ["BFM Radio", "https://audio.bfmtv.com/bfmradio_128.mp3", "Info · économie"],
-  ["France Inter", "https://icecast.radiofrance.fr/franceinter-midfi.mp3", "Généraliste · Radio France"],
-  ["France Culture", "https://icecast.radiofrance.fr/franceculture-midfi.mp3", "Culture · savoirs"],
-  ["France Musique", "https://icecast.radiofrance.fr/francemusique-midfi.mp3", "Classique · jazz"],
-  ["Europe 1", "https://europe1.lmn.fm/europe1.mp3", "Généraliste"],
-  ["FIP Rock", "https://icecast.radiofrance.fr/fiprock-midfi.mp3", "Rock · FIP"],
-  ["FIP Jazz", "https://icecast.radiofrance.fr/fipjazz-midfi.mp3", "Jazz · FIP"],
-  ["RTS La Première", "https://stream.srg-ssr.ch/m/la-1ere/mp3_128", "Généraliste · Suisse romande"],
-  ["RTS Couleur 3", "https://stream.srg-ssr.ch/m/couleur3/mp3_128", "Pop · rock · Suisse romande"],
-  ["Radio Paradise", "https://stream.radioparadise.com/mp3-192", "Éclectique · Californie", 192],
-  ["WUMB Blues (Boston)", "https://wumb.streamguys1.com/wumb919st", "Folk · blues · Boston"],
+  ["France Inter", "https://icecast.radiofrance.fr/franceinter-midfi.mp3", "Généraliste · Radio France", 0, "https://icecast.radiofrance.fr/franceinter-midfi.aac"],
+  ["France Culture", "https://icecast.radiofrance.fr/franceculture-midfi.mp3", "Culture · savoirs", 0, "https://icecast.radiofrance.fr/franceculture-midfi.aac"],
+  ["France Musique", "https://icecast.radiofrance.fr/francemusique-midfi.mp3", "Classique · jazz", 0, "https://icecast.radiofrance.fr/francemusique-midfi.aac"],
+  ["Europe 1", "https://europe1.lmn.fm/europe1.mp3", "Généraliste", 0, "https://europe1.lmn.fm/europe1.aac"],
+  ["FIP Rock", "https://icecast.radiofrance.fr/fiprock-midfi.mp3", "Rock · FIP", 0, "https://icecast.radiofrance.fr/fiprock-hifi.aac"],
+  ["FIP Jazz", "https://icecast.radiofrance.fr/fipjazz-midfi.mp3", "Jazz · FIP", 0, "https://icecast.radiofrance.fr/fipjazz-hifi.aac"],
+  ["RTS La Première", "https://stream.srg-ssr.ch/m/la-1ere/mp3_128", "Généraliste · Suisse romande", 0, "https://stream.srg-ssr.ch/srgssr/la-1ere/aac/96"],
+  ["RTS Couleur 3", "https://stream.srg-ssr.ch/m/couleur3/mp3_128", "Pop · rock · Suisse romande", 0, "https://stream.srg-ssr.ch/srgssr/couleur3/aac/96"],
+  ["Radio Paradise", "https://stream.radioparadise.com/mp3-192", "Éclectique · Californie", 192, "https://stream.radioparadise.com/aac-128"],
+  ["WUMB Blues (Boston)", "https://wumb.streamguys1.com/wumb919st", "Folk · blues · Boston", 0, "https://wumb.streamguys1.com/wumb919st-aac"],
   ["TSF Jazz", "https://tsfjazz.ice.infomaniak.ch/tsfjazz-high.mp3", "Jazz · Paris"],
-  ["France Info", "https://icecast.radiofrance.fr/franceinfo-midfi.mp3", "Information continue"],
-  ["Radio Classique", "https://radioclassique.ice.infomaniak.ch/radioclassique-high.mp3", "Musique classique"],
-  ["Jazz Radio", "https://jazzradio.ice.infomaniak.ch/jazzradio-high.mp3", "Jazz · Lyon"],
-].map(([name, url, desc, kbps]) => ({name, url, desc, kbps: kbps || 128, codec: "MP3", perso: false}));
+  ["France Info", "https://icecast.radiofrance.fr/franceinfo-midfi.mp3", "Information continue", 0, "https://icecast.radiofrance.fr/franceinfo-midfi.aac"],
+  ["Radio Classique", "https://radioclassique.ice.infomaniak.ch/radioclassique-high.mp3", "Musique classique", 0, "https://radioclassique.ice.infomaniak.ch/radioclassique-high.aac"],
+  ["Jazz Radio", "https://jazzradio.ice.infomaniak.ch/jazzradio-high.mp3", "Jazz · Lyon", 0, "https://jazzradio.ice.infomaniak.ch/jazzradio-high.aac"],
+].map(([name, url, desc, kbps, aac]) => ({name, url, desc, kbps: kbps || 128, codec: "MP3", aac, perso: false}));
 
 const FAV_KEY = "webradio.favoris";
+// Edge (Windows) met 30 à 60 s à démarrer un flux MP3 en direct, mais lit l'AAC tout de suite :
+// on lui donne la version AAC quand la station en a une, et plus de patience pour le MP3.
+const EDGE = /\bEdg\//.test(navigator.userAgent);
 const STATE_TXT = {idle: "PRÊT", connect: "CONNEXION…", buffer: "MISE EN MÉMOIRE TAMPON…",
   play: "EN LECTURE", pause: "EN PAUSE", stop: "ARRÊT", end: "FIN DE LA PLAYLIST", error: "ERREUR"};
 const MEDIA_ERR = {1: "interrompu", 2: "erreur réseau", 3: "décodage impossible", 4: "format ou adresse refusés"};
@@ -280,7 +283,11 @@ function refreshStatus() {
   let t = STATE_TXT[state] || "";
   if (Date.now() < flashUntil) t = flashTxt;
   else if (state === "error") t = "ERREUR : " + errTxt.toUpperCase();
-  else if (state === "connect") t = `CONNEXION… ${Math.floor((Date.now() - connectSince) / 1000)} s`;
+  else if (state === "connect") {
+    const s = Math.floor((Date.now() - connectSince) / 1000);
+    const mp3 = playing && !/aac/i.test((playing.url || "") + " " + (playing.codec || ""));
+    t = `CONNEXION… ${s} s` + (EDGE && mp3 && s >= 5 ? " (EDGE : MP3 LENT)" : "");
+  }
   else if (mode === "local" && cur && isFinite(cur.duration) && (state === "play" || state === "pause"))
     t = `${state === "play" ? "▶" : "❚❚"} ${mmss(cur.currentTime)} / ${mmss(cur.duration)}`;
   $("status").textContent = t;
@@ -373,7 +380,7 @@ L.addEventListener("pointermove", e => {
   drawList();
 });
 L.addEventListener("pointerup", () => {
-  if (dragging) { dragging = false; if (dragWasOn && (playing || {}).url !== stations[index].url) playStation(); }
+  if (dragging) { dragging = false; if (dragWasOn && ![stations[index].url, stations[index].aac].includes((playing || {}).url)) playStation(); }
 });
 L.addEventListener("dblclick", e => pick(rowAt(localXY(L, e)[1]), true));
 L.addEventListener("wheel", e => { e.preventDefault(); listTop += e.deltaY > 0 ? 1 : -1; clampTop(); drawList(); }, {passive: false});
@@ -423,7 +430,7 @@ function applyVolume() {
 }
 function halt() { for (const a of [aCors, aPlain]) { a.pause(); a.removeAttribute("src"); a.load(); } cur = null; }
 // Lance un élément audio ; en cas d'échec, la promesse est rejetée avec la raison en clair.
-const DELAI_MS = 30000;                 // patience avant d'abandonner une station (30 s)
+const DELAI_MS = EDGE ? 90000 : 30000;  // patience avant d'abandonner une station (Edge : 90 s)
 function playOn(el, url, delai = DELAI_MS) {
   return new Promise((ok, ko) => {
     let t;
@@ -506,7 +513,9 @@ const isOn = () => cur && !cur.paused;
 function playStation() {
   mode = "radio"; if (view === "files") view = "stations"; select(index);
   const s = stations[index];
-  start(s.url, {name: s.name, url: s.url, kbps: s.kbps, codec: s.codec, desc: s.desc});
+  if (EDGE && s.aac) start(s.aac, {name: s.name, url: s.aac, kbps: s.kbps, codec: "AAC", desc: s.desc});
+  else start(s.url, {name: s.name, url: s.url, kbps: s.kbps, codec: s.codec, desc: s.desc});
+  setInfo(s.kbps, EDGE && s.aac ? "AAC" : s.codec);
   mediaSession(s.name, "Web Radio");
 }
 function step(d) {
@@ -541,7 +550,7 @@ function needleRelease() {
   const was = needleWasOn; needleWasOn = null;
   if (!was) return;
   if (view === "files") playTrack(track);
-  else if ((playing || {}).url !== stations[index].url) playStation();
+  else if (![stations[index].url, stations[index].aac].includes((playing || {}).url)) playStation();
 }
 function holdRepeat(el, fn, done) {               // maintenir appuyé = répétition
   let t1, t2;
@@ -560,7 +569,7 @@ function save() {
   if (mode === "local") return flash("FICHIER LOCAL : RIEN À SAUVEGARDER");
   if (!playing) return flash("RIEN À SAUVEGARDER : LANCEZ UNE STATION");
   view = "stations";
-  const i = stations.findIndex(s => s.url === playing.url);
+  const i = stations.findIndex(s => s.url === playing.url || s.aac === playing.url);
   if (i >= 0) { select(i); return flash(`DÉJÀ SUR LA LISTE (N° ${i + 1})`); }
   stations.push({...playing, desc: playing.desc || "", perso: true}); saveFavs();
   select(stations.length - 1); flash(`SAUVEGARDÉE AU N° ${stations.length}`);
